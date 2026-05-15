@@ -1,0 +1,135 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --- CORE ENUMS ---
+
+enum UserRole {
+  STUDENT
+  STAFF
+  HOSTEL_WARDEN
+  CHIEF_WARDEN
+}
+
+enum ComplaintStatus {
+  OPEN
+  ASSIGNED
+  WORK_IN_PROGRESS
+  AWAITING_STUDENT_APPROVAL
+  REOPENED_BY_STUDENT
+  CLOSED_APPROVED_BY_STUDENT
+  CLOSED_AUTO_APPROVED
+}
+
+enum UrgencyLevel {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+// --- CORE MODELS ---
+
+model Hostel {
+  id              Int       @id @default(autoincrement())
+  name            String    @unique
+  location        String?
+  students        User[]    @relation("StudentHostel")
+  
+  // FIX 1: Explicitly define fields and references for the Warden relation
+  warden          User?     @relation("WardenHostel", fields: [wardenId], references: [id])
+  wardenId        Int?      @unique 
+  
+  complaints      Complaint[] // List of complaints belonging to this hostel
+}
+
+model StaffType {
+  id              Int       @id @default(autoincrement())
+  name            String    @unique
+  defaultUrgency  UrgencyLevel
+  staffMembers    StaffTypeOnUser[]
+  complaints      Complaint[]
+}
+
+// --- USER MODELS ---
+
+model User {
+  id              Int       @id @default(autoincrement())
+  email           String    @unique
+  password        String
+  name            String
+  role            UserRole
+
+  // Relations for STUDENT
+  rollNo          String?   @unique
+  roomNo          String?
+  assignedHostel  Hostel?   @relation("StudentHostel", fields: [hostelId], references: [id])
+  hostelId        Int?
+
+  // Relations for STAFF
+  contactDetails  String?
+  assignedTypes   StaffTypeOnUser[]
+  assignedComplaints Complaint[] @relation("AssignedComplaints")
+
+  // Relations for HOSTEL_WARDEN
+  managedHostel   Hostel?   @relation("WardenHostel") // Managed by the Hostel model's wardenId field
+
+  // Relations for ALL
+  submittedComplaints Complaint[] @relation("SubmittedComplaints")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// Junction table for many-to-many StaffType <-> User
+model StaffTypeOnUser {
+  staffId         Int
+  typeId          Int
+  staff           User      @relation(fields: [staffId], references: [id])
+  type            StaffType @relation(fields: [typeId], references: [id])
+
+  @@id([staffId, typeId])
+}
+
+// --- COMPLAINT MODEL ---
+
+model Complaint {
+  id              Int               @id @default(autoincrement())
+  title           String?
+  description     String
+  visualEvidence  String?
+  status          ComplaintStatus   @default(OPEN)
+  urgency         UrgencyLevel
+  rejectionReason String?
+  closureFeedback Int?
+
+  // FIX 2: Added Hostel relation
+  hostel          Hostel            @relation(fields: [hostelId], references: [id])
+  hostelId        Int
+
+  // Submitter (Student)
+  submittedBy     User              @relation(fields: [submitterId], references: [id], name: "SubmittedComplaints")
+  submitterId     Int
+
+  // Category
+  category        StaffType         @relation(fields: [categoryId], references: [id])
+  categoryId      Int
+
+  // Assigned Staff
+  assignedTo      User?             @relation(fields: [assignedToId], references: [id], name: "AssignedComplaints")
+  assignedToId    Int?
+
+  // Timestamps
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  statusUpdatedOn DateTime          @default(now())
+}
